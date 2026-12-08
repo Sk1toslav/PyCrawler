@@ -42,13 +42,13 @@ def place_entities(
 
         roll = random.random()
         if roll < 0.35:
-            monster = Entity(x=x, y=y, name="Krysa", color=(140, 95, 50), max_hp=4, attack=2, defense=0)
+            monster = Entity(x=x, y=y, name="Rat", color=(140, 95, 50), max_hp=4, attack=2, defense=0, xp=5)
         elif roll < 0.70:
-            monster = Entity(x=x, y=y, name="Goblin", color=(200, 50, 50), max_hp=6, attack=3, defense=0)
+            monster = Entity(x=x, y=y, name="Goblin", color=(200, 50, 50), max_hp=6, attack=3, defense=0, xp=10)
         elif roll < 0.90:
-            monster = Entity(x=x, y=y, name="Kostlivec", color=(225, 225, 210), max_hp=7, attack=5, defense=0)
+            monster = Entity(x=x, y=y, name="Skeleton", color=(225, 225, 210), max_hp=7, attack=5, defense=0, xp=15)
         else:
-            monster = Entity(x=x, y=y, name="Troll", color=(45, 95, 175), max_hp=15, attack=5, defense=2)
+            monster = Entity(x=x, y=y, name="Troll", color=(45, 95, 175), max_hp=15, attack=5, defense=2, xp=35)
         enemies.append(monster)
 
 
