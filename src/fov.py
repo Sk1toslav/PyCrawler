@@ -21,6 +21,8 @@ def compute_fov(
         x = player_x + 0.5
         y = player_y + 0.5
 
+        prev_tile_x, prev_tile_y = player_x, player_y
+
         for _ in range(radius * 2):
             x += dx * 0.5
             y += dy * 0.5
@@ -34,7 +36,12 @@ def compute_fov(
             if (tile_x - player_x) ** 2 + (tile_y - player_y) ** 2 > radius ** 2:
                 break
 
+            if tile_x != prev_tile_x and tile_y != prev_tile_y:
+                if game_map[prev_tile_y][tile_x] == 1 and game_map[tile_y][prev_tile_x] == 1:
+                    break
+
             visible_tiles.add((tile_x, tile_y))
+            prev_tile_x, prev_tile_y = tile_x, tile_y
 
             if game_map[tile_y][tile_x] == 1:
                 break

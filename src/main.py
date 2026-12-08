@@ -2,6 +2,8 @@ import sys
 import pygame
 from procgen import generate_dungeon
 from fov import compute_fov
+from entity import Entity
+
 
 SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 600
@@ -20,29 +22,19 @@ COLOR_PLAYER = (50, 205, 50)
 COLOR_STAIRS = (255, 215, 0)
 
 
-class Player:
-    def __init__(self, x: int, y: int):
-        self.x = x
-        self.y = y
-
-    def move(self, dx: int, dy: int, game_map: list[list[int]]):
-        new_x = self.x + dx
-        new_y = self.y + dy
-
-        if 0 <= new_y < len(game_map) and 0 <= new_x < len(game_map[0]):
-            if game_map[new_y][new_x] != 1:
-                self.x = new_x
-                self.y = new_y
-
-    def render(self, screen: pygame.Surface):
-        player_rect = pygame.Rect(
-            self.x * TILE_SIZE,
-            self.y * TILE_SIZE,
-            TILE_SIZE,
-            TILE_SIZE
-        )
-        pygame.draw.rect(screen, COLOR_PLAYER, player_rect)
-
+def get_blocking_entity_at(
+    entities: list[Entity], target_x: int, target_y: int
+) -> Entity | None:
+    """Vrátí živou entitu na zadaných souřadnicích, nebo None."""
+    for entity in entities:
+        if (
+            entity.blocks_movement
+            and entity.is_alive
+            and entity.x == target_x
+            and entity.y == target_y
+        ):
+            return entity
+    return None
 
 def main():
     pygame.init()
@@ -50,15 +42,23 @@ def main():
     pygame.display.set_caption("PyCrawler")
     clock = pygame.time.Clock()
 
-    game_map, player_start, stairs_pos = generate_dungeon(
-        max_rooms = 10,
-        room_min_size = 4,
-        room_max_size = 8,
-        map_width = GRID_WIDTH,
-        map_height = GRID_HEIGHT
+    game_map, player_start, stairs_pos, enemies = generate_dungeon(
+        max_rooms=10,
+        room_min_size=4,
+        room_max_size=8,
+        map_width=GRID_WIDTH,
+        map_height=GRID_HEIGHT,
     )
 
-    player = Player(x=player_start[0], y=player_start[1])
+    player = Entity(
+        x=player_start[0],
+        y=player_start[1],
+        name="Hráč",
+        color=COLOR_PLAYER,
+        max_hp=20,
+        attack=5,
+        defense=1,
+    )
 
     explored_tiles: set[tuple[int, int]] = set()
     visible_tiles = compute_fov(game_map, player.x, player.y)
@@ -70,7 +70,7 @@ def main():
             if event.type == pygame.QUIT:
                 running = False
 
-            elif event.type == pygame.KEYDOWN:
+            elif event.type == pygame.KEYDOWN and player.is_alive:
                 dx, dy = 0, 0
                 if event.key in (pygame.K_w, pygame.K_UP):
                     dy = -1
@@ -81,25 +81,81 @@ def main():
                 elif event.key in (pygame.K_d, pygame.K_RIGHT):
                     dx = 1
 
-                player.move(dx, dy, game_map)
+                if dx != 0 or dy != 0:
+                    dest_x = player.x + dx
+                    dest_y = player.y + dy
+                    player_acted = False
 
-                if (player.x, player.y) == stairs_pos:
-                    game_map, player_start, stairs_pos = generate_dungeon(
-                        max_rooms=10,
-                        room_min_size=4,
-                        room_max_size=8,
-                        map_width=GRID_WIDTH,
-                        map_height=GRID_HEIGHT,
-                    )
-                    player.x, player.y = player_start
-                    explored_tiles = set()
+                    if (
+                        0 <= dest_y < len(game_map)
+                        and 0 <= dest_x < len(game_map[0])
+                        and game_map[dest_y][dest_x] != 1
+                    ):
+                        target = get_blocking_entity_at(enemies, dest_x, dest_y)
+                        if target:
+                            player.attack_target(target)
+                            player_acted = True
+                        else:
+                            player.move(dx, dy)
+                            player_acted = True
 
-                visible_tiles = compute_fov(game_map, player.x, player.y)
-                explored_tiles.update(visible_tiles)
+                    if player_acted:
+                        enemies = [e for e in enemies if e.is_alive]
+
+                        if (player.x, player.y) == stairs_pos:
+                            player.hp = min(player.max_hp, player.hp + 6)
+                            game_map, player_start, stairs_pos, enemies = generate_dungeon(
+                                max_rooms=10,
+                                room_min_size=4,
+                                room_max_size=8,
+                                map_width=GRID_WIDTH,
+                                map_height=GRID_HEIGHT,
+                            )
+                            player.x, player.y = player_start
+                            explored_tiles = set()
+
+                        visible_tiles = compute_fov(game_map, player.x, player.y)
+                        explored_tiles.update(visible_tiles)
+
+                        for enemy in enemies:
+                            if not player.is_alive:
+                                break
+
+                            dist_sq = (player.x - enemy.x) ** 2 + (player.y - enemy.y) ** 2
+                            if (enemy.x, enemy.y) in visible_tiles and dist_sq <= 4 ** 2:
+                                dx_e = player.x - enemy.x
+                                dy_e = player.y - enemy.y
+
+                                if abs(dx_e) + abs(dy_e) == 1:
+                                    enemy.attack_target(player)
+                                else:
+                                    step_x = 1 if dx_e > 0 else (-1 if dx_e < 0 else 0)
+                                    step_y = 1 if dy_e > 0 else (-1 if dy_e < 0 else 0)
+
+                                    moves = (
+                                        [(step_x, 0), (0, step_y)]
+                                        if abs(dx_e) >= abs(dy_e)
+                                        else [(0, step_y), (step_x, 0)]
+                                    )
+
+                                    for mx, my in moves:
+                                        if mx == 0 and my == 0:
+                                            continue
+                                        new_ex = enemy.x + mx
+                                        new_ey = enemy.y + my
+
+                                        if (
+                                            0 <= new_ey < len(game_map)
+                                            and 0 <= new_ex < len(game_map[0])
+                                            and game_map[new_ey][new_ex] != 1
+                                            and (new_ex, new_ey) != (player.x, player.y)
+                                            and get_blocking_entity_at(enemies, new_ex, new_ey) is None
+                                        ):
+                                            enemy.move(mx, my)
+                                            break
 
         screen.fill(COLOR_BG)
 
-        # 1. Vykreslení mapy podle stavu viditelnosti
         for row_idx, row in enumerate(game_map):
             for col_idx, tile in enumerate(row):
                 pos = (col_idx, row_idx)
@@ -128,19 +184,22 @@ def main():
             )
             pygame.draw.rect(screen, COLOR_STAIRS, stairs_rect)
 
+        for enemy in enemies:
+            if (enemy.x, enemy.y) in visible_tiles:
+                enemy.render(screen, TILE_SIZE)
+
         for x in range(0, SCREEN_WIDTH, TILE_SIZE):
             pygame.draw.line(screen, COLOR_GRID, (x, 0), (x, SCREEN_HEIGHT))
         for y in range(0, SCREEN_HEIGHT, TILE_SIZE):
             pygame.draw.line(screen, COLOR_GRID, (0, y), (SCREEN_WIDTH, y))
 
-        player.render(screen)
+        player.render(screen, TILE_SIZE)
 
         pygame.display.flip()
         clock.tick(60)
 
     pygame.quit()
     sys.exit()
-
 
 if __name__ == "__main__":
     main()
